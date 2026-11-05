@@ -3,37 +3,63 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>資產盤點系統 v4.0</title>
-    <script src="https://unpkg.com/html5-qrcode"></script>
+    <title>資產盤點系統 v5.0</title>
+    <!-- 固定版本，避免 unpkg 自動升級造成行為改變 -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <style>
         body { font-family: -apple-system, sans-serif; background-color: #f8f9fa; margin: 0; padding: 20px; text-align: center; }
         .container { max-width: 500px; margin: auto; background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
-        h2 { color: #333; }
-        #login-section { margin: 20px 0; }
-        input { width: 80%; padding: 12px; font-size: 16px; border: 1px solid #ddd; border-radius: 8px; margin-bottom: 10px; }
-        .btn-blue { background: #007bff; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-size: 16px; cursor: pointer; }
-        #asset-list-section { display: none; margin-top: 20px; text-align: left; }
-        
+        h2 { color: #333; margin-top: 0; }
+
+        /* 登入列：輸入框與按鈕同一列，節省版面 */
+        #login-section { margin: 10px 0 15px; }
+        #login-section p { margin: 0 0 8px; }
+        .login-row { display: flex; gap: 8px; }
+        .login-row input { flex: 1; min-width: 0; padding: 12px; font-size: 16px; border: 1px solid #ddd; border-radius: 8px; }
+        .btn-blue { background: #007bff; color: white; border: none; padding: 12px 18px; border-radius: 8px; font-size: 16px; cursor: pointer; white-space: nowrap; }
+        .btn-blue:disabled { background: #9ec5f0; }
+
+        #main-section { display: none; text-align: left; }
+
+        /* 數量統計 */
+        #summary { display: flex; gap: 10px; margin-bottom: 12px; }
+        .sum-box { flex: 1; text-align: center; padding: 10px 6px; border-radius: 10px; background: #f1f3f5; }
+        .sum-box .num { font-size: 28px; font-weight: bold; line-height: 1.2; }
+        .sum-box .label { font-size: 13px; color: #666; }
+        .sum-pending .num { color: #dc3545; }
+        .sum-total .num { color: #333; }
+        #summary-note { text-align: center; color: #28a745; font-weight: bold; margin: -4px 0 10px; display: none; }
+
+        /* 掃描區（位於清單上方） */
+        #scan-panel { margin-bottom: 15px; }
+        .btn-green { background: #28a745; color: white; border: none; padding: 14px; border-radius: 8px; font-size: 18px; width: 100%; cursor: pointer; }
+        .btn-green.stop { background: #6c757d; }
+        .btn-green:disabled { opacity: .6; }
+        #reader { width: 100%; margin-top: 10px; display: none; border-radius: 10px; overflow: hidden; background-color: #000; }
+        #reader__camera_selection { display: none !important; }
+        #result { margin-top: 10px; padding: 10px; border-radius: 8px; font-weight: bold; display: none; word-break: break-all; }
+        #result small { display: block; font-weight: normal; margin-top: 2px; opacity: .8; }
+        #result.ok { background: #e6f4ea; color: #1e7e34; }
+        #result.error { background: #fdecea; color: #c62828; }
+        #result.info { background: #e8f0fe; color: #1a56c4; }
+        #result.warn { background: #fff4e5; color: #8a5a00; }
+        #sync-status { margin-top: 6px; font-size: 13px; color: #888; min-height: 16px; text-align: center; }
+
+        /* 清單 */
         .asset-item { padding: 15px 0; border-bottom: 1px solid #eee; }
+        .asset-item.done { opacity: .6; }
         .asset-header { display: flex; justify-content: space-between; align-items: flex-start; }
-        
-        /* 各種狀態標籤的樣式 */
+
         .status-done { color: #28a745; font-weight: bold; }
         .status-change { color: #ffc107; font-weight: bold; }
         .status-scrap { color: #dc3545; font-weight: bold; }
         .status-pending { color: #6c757d; font-weight: bold; }
-        
-        /* 操作按鈕群組 */
+
         .action-btns { margin-top: 10px; display: flex; gap: 8px; justify-content: flex-end; }
         .btn-action { border: none; padding: 6px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; color: white; }
         .btn-manual { background: #17a2b8; }
         .btn-change { background: #ffc107; color: #333; }
         .btn-scrap { background: #dc3545; }
-        
-        #reader { width: 100%; margin-top: 20px; display: none; border-radius: 10px; overflow: hidden; background-color: #000; }
-        #reader__camera_selection { display: none !important; } /* 隱藏多餘的鏡頭下拉選單 */
-        #result { margin-top: 15px; font-weight: bold; color: #007bff; min-height: 20px; }
-        .btn-green { background: #28a745; color: white; border: none; padding: 15px; border-radius: 8px; font-size: 18px; width: 100%; margin-top: 20px; cursor: pointer; }
     </style>
 </head>
 <body>
@@ -43,159 +69,358 @@
 
     <div id="login-section">
         <p>請輸入保管人工號</p>
-        <input type="text" id="empId" placeholder="例如: 10109999">
-        <br>
-        <button class="btn-blue" onclick="fetchAssets()">查詢資產清單</button>
+        <div class="login-row">
+            <input type="text" id="empId" placeholder="例如: 10109999" inputmode="numeric" autocomplete="off">
+            <button class="btn-blue" id="query-btn">查詢</button>
+        </div>
     </div>
 
-    <div id="asset-list-section">
-        <h3>您的待盤點清單</h3>
+    <div id="main-section">
+        <!-- 1. 數量統計 -->
+        <div id="summary">
+            <div class="sum-box sum-pending"><div class="num" id="cnt-pending">0</div><div class="label">未盤點</div></div>
+            <div class="sum-box sum-total"><div class="num" id="cnt-total">0</div><div class="label">全部資產</div></div>
+        </div>
+        <div id="summary-note">🎉 全部資產皆已處理完成</div>
+
+        <!-- 2. 掃描區：固定在清單上方，鏡頭開啟後不需再往下捲 -->
+        <div id="scan-panel">
+            <button class="btn-green" id="scan-btn">📷 開啟連續掃描</button>
+            <div id="reader"></div>
+            <div id="result"></div>
+            <div id="sync-status"></div>
+        </div>
+
+        <!-- 3. 資產清單（未盤點在前，已盤點在最下） -->
         <div id="list-content"></div>
-        <button class="btn-green" id="start-btn" onclick="startScanner()">📷 開始掃描 QR Code 盤點</button>
     </div>
-
-    <div id="reader"></div> 
-    <div id="result"></div>
 </div>
 
 <script>
     // ⚠️ 這裡請填入您最新的 GAS 部署網址
-    // const scriptUrl = 'https://script.google.com/macros/s/AKfycbyRIIunShCGbXyBKpWEuAFIEuOe8G2Sa1LULKoM_hqRLPmpIo3oMqZOPt3miGQ5cFCFUQ/exec'; 
+    // const scriptUrl = 'https://script.google.com/macros/s/AKfycbyRIIunShCGbXyBKpWEuAFIEuOe8G2Sa1LULKoM_hqRLPmpIo3oMqZOPt3miGQ5cFCFUQ/exec';
     // 上面網址為芷瑩google表單舊址，下面為公司IT帳號所建google表單
-    const scriptUrl = 'https://script.google.com/macros/s/AKfycby-DQ9qDYtk1giavcy2CTSAS1lN3eO-FLHcrdoTsjGJIhyiKBrvmzVz88rh3PsC_62YcA/exec'; 
+    const scriptUrl = 'https://script.google.com/macros/s/AKfycby-DQ9qDYtk1giavcy2CTSAS1lN3eO-FLHcrdoTsjGJIhyiKBrvmzVz88rh3PsC_62YcA/exec';
 
-    let html5QrcodeScanner;
+    // ===== 常數 =====
+    const DONE_STATUSES = ["已盤點", "目視盤點"];
+    const FLAG_STATUSES = ["需異動", "需報廢"];
+    const PROCESSED_STATUSES = DONE_STATUSES.concat(FLAG_STATUSES);
+    const TYPE_STATUS = { scan: "已盤點", manual: "目視盤點", change: "需異動", scrap: "需報廢" };
+    const TYPE_MSG = { scan: "已盤點", manual: "目視盤點完成", change: "已標記需異動", scrap: "已標記需報廢" };
+    const SCAN_COOLDOWN_MS = 2500;   // 同一個 QR Code 持續在鏡頭前時的忽略時間
 
-    function fetchAssets() {
-        const empId = document.getElementById('empId').value.trim();
-        if (!empId) { alert("請輸入工號！"); return; }
-        document.getElementById('list-content').innerHTML = "載入中...";
-        
-        fetch(`${scriptUrl}?empId=${empId}`)
-        .then(res => res.json())
-        .then(data => {
-            const listSection = document.getElementById('asset-list-section');
-            const listContent = document.getElementById('list-content');
-            listContent.innerHTML = "";
-            
-            if (data.length === 0) {
-                listContent.innerHTML = "<p style='color:red'>查無資產，請確認工號。</p>";
-            } else {
-                data.forEach(item => {
-                    const status = item.status ? item.status.trim() : "";
-                    
-                    // 判斷是否已經處理過（已盤點 / 目視盤點 / 需異動 / 需報廢）
-                    const isProcessed = ["已盤點", "目視盤點", "需異動", "需報廢"].includes(status);
-                    const locationText = item.location ? item.location : "未填寫";
+    // ===== 狀態 =====
+    let currentEmpId = "";
+    let assets = [];                 // [{id, name, status, location}]
+    let scanner = null;
+    let scanning = false;
+    let scanBusy = false;            // 啟動/停止鏡頭中，避免重複點擊
+    let lastText = "", lastTime = 0;
+    let syncQueue = Promise.resolve();
+    let pendingCount = 0;            // 尚未寫入後台的筆數
+    let version = 0;                 // 本機資料每變動一次就 +1，用來丟棄過期的背景同步結果
+    let audioCtx = null;
+    let resultTimer = null;
 
-                    // 依狀態決定顯示標籤的文字與顏色
-                    let statusHtml = "";
-                    if (status === "已盤點" || status === "目視盤點") {
-                        statusHtml = `<span class="status-done">✅ ${status}</span>`;
-                    } else if (status === "需異動") {
-                        statusHtml = `<span class="status-change">⚠️ 需異動</span>`;
-                    } else if (status === "需報廢") {
-                        statusHtml = `<span class="status-scrap">❌ 需報廢</span>`;
-                    } else {
-                        statusHtml = `<span class="status-pending">⭕ 未盤點</span>`;
-                    }
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const isProcessed = (s) => PROCESSED_STATUSES.indexOf(s) !== -1;
+    // 排序權重：未盤點(0) → 需異動/需報廢(1) → 已盤點/目視盤點(2，最下面)
+    const rank = (s) => DONE_STATUSES.indexOf(s) !== -1 ? 2 : (FLAG_STATUSES.indexOf(s) !== -1 ? 1 : 0);
 
-                    // 組合 HTML：若已處理則只顯示狀態標籤，不再顯示操作按鈕
-                    listContent.innerHTML += `
-                        <div class="asset-item">
-                            <div class="asset-header">
-                                <div style="flex:1; padding-right: 10px;">
-                                    <strong>${item.id}</strong><br>
-                                    <span style="font-size: 14px; color:#333;">${item.name}</span><br>
-                                    <small style="color:#888;">📍 地點: ${locationText}</small>
-                                </div>
-                                <div style="text-align:right;">
-                                    ${statusHtml}
-                                </div>
-                            </div>
-                            
-                            ${!isProcessed ? `
-                            <div class="action-btns">
-                                <button class="btn-action btn-manual" onclick="processAsset('${item.id}', 'manual')">目視盤點</button>
-                                <button class="btn-action btn-change" onclick="processAsset('${item.id}', 'change')">異動</button>
-                                <button class="btn-action btn-scrap" onclick="processAsset('${item.id}', 'scrap')">報廢</button>
-                            </div>
-                            ` : ''}
-                        </div>`;
-                });
-            }
-            listSection.style.display = "block";
-        })
-        .catch(err => alert("無法連線系統，請確認 HTTPS 與網路。"));
+    // ===== 資料讀取 =====
+    async function loadAssets(empId) {
+        const res = await fetch(scriptUrl + "?empId=" + encodeURIComponent(empId));
+        const data = await res.json();
+        return data.map((it) => ({
+            id: String(it.id == null ? "" : it.id).trim(),
+            name: it.name == null ? "" : String(it.name),
+            status: it.status == null ? "" : String(it.status).trim(),
+            location: it.location == null ? "" : String(it.location)
+        }));
     }
 
-    // 處理各種單項點擊操作 (目視 / 異動 / 報廢)
-    function processAsset(assetId, type) {
-        let confirmMsg = "";
-        if (type === "manual") confirmMsg = `確認資產 [${assetId}] 已經由目視確認無誤（目視盤點）？`;
-        if (type === "change") confirmMsg = `確認資產 [${assetId}] 需要申請「異動」？`;
-        if (type === "scrap") confirmMsg = `確認資產 [${assetId}] 需要申請「報廢」？`;
+    async function queryAssets() {
+        const empId = $("empId").value.trim();
+        if (!empId) { alert("請輸入工號！"); return; }
 
-        if (confirm(confirmMsg)) {
-            sendDataToGas(assetId, type);
+        const btn = $("query-btn");
+        btn.disabled = true; btn.textContent = "查詢中…";
+        try {
+            if (empId !== currentEmpId) await stopScanner();   // 換人查詢時關閉鏡頭
+            const list = await loadAssets(empId);
+            currentEmpId = empId;
+            assets = list;
+            version++;
+            $("main-section").style.display = "block";
+            render();
+        } catch (err) {
+            alert("無法連線系統，請確認 HTTPS 與網路。");
+        } finally {
+            btn.disabled = false; btn.textContent = "查詢";
         }
     }
 
-    function startScanner() {
-        const readerDiv = document.getElementById('reader');
-        readerDiv.style.display = "block"; 
-        document.getElementById('start-btn').style.display = "none";
-        
-        const config = { 
-            fps: 25, 
-            qrbox: { width: 250, height: 250 },
-            aspectRatio: 1.0,
-            videoConstraints: { 
-                facingMode: { exact: "environment" } 
-            }
-        };
+    // ===== 畫面繪製 =====
+    function render() {
+        const total = assets.length;
+        const pending = assets.filter((a) => !isProcessed(a.status)).length;
 
-        html5QrcodeScanner = new Html5QrcodeScanner("reader", config, false);
+        $("cnt-pending").textContent = pending;
+        $("cnt-total").textContent = total;
+        $("summary").style.display = total ? "" : "none";
+        $("scan-panel").style.display = total ? "" : "none";
+        $("summary-note").style.display = (total && pending === 0) ? "block" : "none";
 
-        html5QrcodeScanner.render(
-            (text) => sendDataToGas(text, "scan"),
-            (err) => {}
-        );
+        if (!total) {
+            $("list-content").innerHTML = "<p style='color:red;text-align:center'>查無資產，請確認工號。</p>";
+            return;
+        }
+
+        // 穩定排序：同一權重維持試算表原本順序
+        const sorted = assets
+            .map((a, i) => ({ a: a, i: i }))
+            .sort((x, y) => (rank(x.a.status) - rank(y.a.status)) || (x.i - y.i))
+            .map((x) => x.a);
+
+        $("list-content").innerHTML = sorted.map(itemHtml).join("");
     }
 
-    function sendDataToGas(content, type) {
-        document.getElementById('result').innerText = "處理中...";
-        
-        fetch(scriptUrl, {
-            method: "POST",
-            mode: "no-cors",
-            body: JSON.stringify({ url: content, type: type })
-        })
-        .then(() => {
-            let msg = "操作成功！";
-            if (type === "scan") msg = "掃描盤點成功！";
-            if (type === "manual") msg = "目視盤點成功！";
-            if (type === "change") msg = "標記需異動成功！";
-            if (type === "scrap") msg = "標記需報廢成功！";
+    function itemHtml(it) {
+        const s = it.status;
+        let statusHtml;
+        if (DONE_STATUSES.indexOf(s) !== -1) statusHtml = '<span class="status-done">✅ ' + esc(s) + '</span>';
+        else if (s === "需異動") statusHtml = '<span class="status-change">⚠️ 需異動</span>';
+        else if (s === "需報廢") statusHtml = '<span class="status-scrap">❌ 需報廢</span>';
+        else statusHtml = '<span class="status-pending">⭕ 未盤點</span>';
 
-            document.getElementById('result').innerText = msg;
-            
-            if (type === "scan" && html5QrcodeScanner) {
-                html5QrcodeScanner.clear(); 
-                document.getElementById('reader').style.display = "none";
-                document.getElementById('start-btn').style.display = "block";
+        const id = esc(it.id);
+        const buttons = isProcessed(s) ? "" :
+            '<div class="action-btns">' +
+                '<button class="btn-action btn-manual" data-id="' + id + '" data-type="manual">目視盤點</button>' +
+                '<button class="btn-action btn-change" data-id="' + id + '" data-type="change">異動</button>' +
+                '<button class="btn-action btn-scrap" data-id="' + id + '" data-type="scrap">報廢</button>' +
+            '</div>';
+
+        return '<div class="asset-item' + (DONE_STATUSES.indexOf(s) !== -1 ? ' done' : '') + '">' +
+                '<div class="asset-header">' +
+                    '<div style="flex:1; padding-right: 10px;">' +
+                        '<strong>' + id + '</strong><br>' +
+                        '<span style="font-size: 14px; color:#333;">' + esc(it.name) + '</span><br>' +
+                        '<small style="color:#888;">📍 地點: ' + esc(it.location || "未填寫") + '</small>' +
+                    '</div>' +
+                    '<div style="text-align:right;">' + statusHtml + '</div>' +
+                '</div>' + buttons +
+            '</div>';
+    }
+
+    function showResult(msg, kind, detail) {
+        const box = $("result");
+        box.className = kind;
+        box.textContent = msg;
+        if (detail) {
+            const small = document.createElement("small");
+            small.textContent = detail;
+            box.appendChild(small);
+        }
+        box.style.display = "block";
+        clearTimeout(resultTimer);
+        resultTimer = setTimeout(() => { box.style.display = "none"; }, kind === "error" ? 6000 : 4000);
+    }
+
+    function updateSyncUI() {
+        $("sync-status").textContent = pendingCount > 0 ? "☁️ 同步中（" + pendingCount + "）…" : "";
+    }
+
+    // ===== 提示音 / 震動 =====
+    function initAudio() {
+        try {
+            audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === "suspended") audioCtx.resume();
+        } catch (e) {}
+    }
+    function feedback(ok) {
+        try {
+            if (audioCtx) {
+                const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+                o.frequency.value = ok ? 880 : 220;
+                g.gain.value = 0.15;
+                o.connect(g); g.connect(audioCtx.destination);
+                o.start(); o.stop(audioCtx.currentTime + (ok ? 0.12 : 0.35));
             }
-            setTimeout(() => {
-                fetchAssets(); // 重新整理清單
-                document.getElementById('result').innerText = "";
-            }, 1000);
-        })
-        .catch(err => {
-            document.getElementById('result').innerText = "連線失敗。";
+        } catch (e) {}
+        if (navigator.vibrate) navigator.vibrate(ok ? 60 : [120, 60, 120]);
+    }
+
+    // ===== 寫入後台（序列化，樂觀更新） =====
+    function applyAction(item, type) {
+        item.status = TYPE_STATUS[type];      // 先在畫面上更新，不等後台回應
+        version++;
+        render();
+        enqueuePost(item, type);
+    }
+
+    function enqueuePost(item, type) {
+        pendingCount++; updateSyncUI();
+        const payload = { url: item.id, type: type, empId: currentEmpId };
+
+        syncQueue = syncQueue.then(async () => {
+            try {
+                // 不設定 Content-Type 即為 text/plain，屬於「簡單請求」，GAS 不需處理預檢且可讀取回應
+                const res = await fetch(scriptUrl, { method: "POST", body: JSON.stringify(payload) });
+                const txt = (await res.text()).trim();
+                if (txt.indexOf("Success") !== 0) {
+                    showResult("❌ " + item.id + " 後台未更新", "error",
+                        txt === "Not Owner" ? "此資產不在您名下" : txt);
+                }
+            } catch (err) {
+                // 讀不到回應（網路或 CORS）時，以下方「重新同步」的結果為準
+            }
+        }).then(() => {
+            pendingCount--; updateSyncUI();
+            if (pendingCount === 0) resync();
         });
     }
+
+    // 佇列清空後，靜默向後台確認最終狀態（失敗的項目會自動還原）
+    async function resync() {
+        const myVersion = version, emp = currentEmpId;
+        try {
+            const list = await loadAssets(emp);
+            if (myVersion !== version || pendingCount > 0 || emp !== currentEmpId) return;  // 期間又有新操作，交給下一次同步
+            assets = list;
+            render();
+        } catch (err) {
+            showResult("⚠️ 無法與雲端同步，畫面僅為暫存狀態", "warn");
+        }
+    }
+
+    // ===== 手動操作（目視 / 異動 / 報廢） =====
+    function processAsset(assetId, type) {
+        const item = assets.find((a) => a.id === assetId);
+        if (!item || isProcessed(item.status)) return;
+
+        let msg = "";
+        if (type === "manual") msg = "確認資產 [" + assetId + "] 已經由目視確認無誤（目視盤點）？";
+        if (type === "change") msg = "確認資產 [" + assetId + "] 需要申請「異動」？";
+        if (type === "scrap") msg = "確認資產 [" + assetId + "] 需要申請「報廢」？";
+
+        if (confirm(msg)) {
+            applyAction(item, type);
+            showResult("✅ " + assetId + " " + TYPE_MSG[type], "ok");
+        }
+    }
+
+    // ===== 掃描 =====
+    // 在本人清單中找出被掃描內容包含的資產編號（取最長者，避免短編號誤判）
+    function findOwnAsset(text) {
+        let best = null;
+        for (const a of assets) {
+            if (a.id && text.indexOf(a.id) !== -1 && (!best || a.id.length > best.id.length)) best = a;
+        }
+        return best;
+    }
+
+    function onScanSuccess(decodedText) {
+        const text = String(decodedText).trim();
+        const now = Date.now();
+        // 同一個碼還在鏡頭前 → 持續續期、不重複處理；移開超過冷卻時間後才可再次掃描
+        if (text === lastText && now - lastTime < SCAN_COOLDOWN_MS) { lastTime = now; return; }
+        lastText = text; lastTime = now;
+        handleScan(text);
+    }
+
+    function handleScan(text) {
+        const item = findOwnAsset(text);
+
+        if (!item) {   // 不在名下：不送出任何資料，後台不會被更新
+            feedback(false);
+            showResult("❌ 此資產不在您名下", "error", "掃描內容：" + text);
+            return;
+        }
+        if (isProcessed(item.status)) {
+            feedback(false);
+            showResult("ℹ️ " + item.id + " 已處理過", "info", "目前狀態：" + item.status);
+            return;
+        }
+        feedback(true);
+        applyAction(item, "scan");
+        showResult("✅ " + item.id + " 已盤點", "ok", item.name);
+    }
+
+    function setScanBtn(isOn) {
+        const btn = $("scan-btn");
+        btn.textContent = isOn ? "⏹ 停止掃描" : "📷 開啟連續掃描";
+        btn.classList.toggle("stop", isOn);
+    }
+
+    async function startScanner() {
+        if (scanning) return;
+        initAudio();   // 需在使用者點擊當下建立，iOS 才允許發聲
+        $("reader").style.display = "block";
+
+        scanner = new Html5Qrcode("reader", {
+            formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],       // 只辨識 QR Code，省去其他格式的運算
+            experimentalFeatures: { useBarCodeDetectorIfSupported: true }, // 支援的瀏覽器改用系統內建偵測器（明顯更快）
+            verbose: false
+        });
+
+        const scanConfig = {
+            fps: 20,
+            disableFlip: true,   // 不嘗試鏡像解碼，每張畫面少一半運算
+            qrbox: (w, h) => { const s = Math.floor(Math.min(w, h) * 0.75); return { width: s, height: s }; }
+        };
+        const noop = () => {};
+
+        try {
+            // 先以 720p 後鏡頭啟動（解析度足夠且不拖慢解碼）
+            await scanner.start({ facingMode: "environment" },
+                Object.assign({ videoConstraints: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } }, scanConfig),
+                onScanSuccess, noop);
+        } catch (e1) {
+            try {
+                // 部分裝置不接受解析度條件 → 退回基本設定
+                await scanner.start({ facingMode: "environment" }, scanConfig, onScanSuccess, noop);
+            } catch (e2) {
+                scanner = null;
+                $("reader").style.display = "none";
+                showResult("⚠️ 無法開啟相機", "warn", "請確認已允許相機權限，且網址為 HTTPS");
+                return;
+            }
+        }
+        scanning = true;
+        lastText = ""; lastTime = 0;
+        setScanBtn(true);
+    }
+
+    async function stopScanner() {
+        if (scanner) {
+            try { if (scanning) await scanner.stop(); } catch (e) {}
+            try { scanner.clear(); } catch (e) {}
+        }
+        scanner = null; scanning = false;
+        $("reader").style.display = "none";
+        setScanBtn(false);
+    }
+
+    async function toggleScanner() {
+        if (scanBusy) return;
+        scanBusy = true; $("scan-btn").disabled = true;
+        try { scanning ? await stopScanner() : await startScanner(); }
+        finally { scanBusy = false; $("scan-btn").disabled = false; }
+    }
+
+    // ===== 事件綁定 =====
+    $("query-btn").addEventListener("click", queryAssets);
+    $("empId").addEventListener("keydown", (e) => { if (e.key === "Enter") queryAssets(); });
+    $("scan-btn").addEventListener("click", toggleScanner);
+    $("list-content").addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-type]");
+        if (btn) processAsset(btn.dataset.id, btn.dataset.type);
+    });
 </script>
 
 </body>
 </html>
-
