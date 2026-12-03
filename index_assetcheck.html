@@ -60,6 +60,22 @@
         .btn-manual { background: #17a2b8; }
         .btn-change { background: #ffc107; color: #333; }
         .btn-scrap { background: #dc3545; }
+        
+        /* 異動 / 報廢 對話視窗 */
+        .modal-mask { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 1000; align-items: center; justify-content: center; padding: 20px; }
+        .modal-box { background: #fff; width: 100%; max-width: 420px; border-radius: 12px; padding: 20px; text-align: left; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+        .modal-box h3 { margin: 0 0 6px; color: #333; }
+        #modal-asset { margin: 0 0 14px; font-size: 14px; color: #666; word-break: break-all; }
+        .modal-box label.opt { display: flex; align-items: flex-start; gap: 8px; padding: 10px; margin-bottom: 8px; border: 1px solid #ddd; border-radius: 8px; font-size: 16px; cursor: pointer; }
+        .modal-box label.opt input { margin-top: 3px; }
+        .modal-box .field-label { font-size: 14px; color: #333; margin-bottom: 6px; font-weight: bold; }
+        .modal-box input[type="text"] { width: 100%; box-sizing: border-box; padding: 12px; font-size: 16px; border: 1px solid #ddd; border-radius: 8px; }
+        #modal-error { color: #c62828; font-size: 14px; min-height: 18px; margin-top: 8px; }
+        .modal-btns { display: flex; gap: 10px; margin-top: 12px; }
+        .modal-btns button { flex: 1; padding: 12px; font-size: 16px; border: none; border-radius: 8px; cursor: pointer; }
+        #modal-cancel { background: #e9ecef; color: #333; }
+        #modal-ok { background: #007bff; color: #fff; }
+        
     </style>
 </head>
 <body>
@@ -96,6 +112,19 @@
     </div>
 </div>
 
+<div class="modal-mask" id="modal">
+    <div class="modal-box">
+        <h3 id="modal-title"></h3>
+        <p id="modal-asset"></p>
+        <div id="modal-body"></div>
+        <div id="modal-error"></div>
+        <div class="modal-btns">
+            <button id="modal-cancel">取消</button>
+            <button id="modal-ok">確認送出</button>
+        </div>
+    </div>
+</div>    
+    
 <script>
     // ⚠️ 這裡請填入您最新的 GAS 部署網址
     // const scriptUrl = 'https://script.google.com/macros/s/AKfycbyRIIunShCGbXyBKpWEuAFIEuOe8G2Sa1LULKoM_hqRLPmpIo3oMqZOPt3miGQ5cFCFUQ/exec';
@@ -255,16 +284,16 @@
     }
 
     // ===== 寫入後台（序列化，樂觀更新） =====
-    function applyAction(item, type) {
+    function applyAction(item, type, remark) {
         item.status = TYPE_STATUS[type];      // 先在畫面上更新，不等後台回應
         version++;
         render();
-        enqueuePost(item, type);
+        enqueuePost(item, type, remark || "");
     }
 
-    function enqueuePost(item, type) {
+    function enqueuePost(item, type, remark) {
         pendingCount++; updateSyncUI();
-        const payload = { url: item.id, type: type, empId: currentEmpId };
+        const payload = { url: item.id, type: type, empId: currentEmpId, remark: remark || "" };
 
         syncQueue = syncQueue.then(async () => {
             try {
@@ -298,19 +327,68 @@
     }
 
     // ===== 手動操作（目視 / 異動 / 報廢） =====
+    const SCRAP_REASONS = ["不堪使用", "遺失", "閒置多時不再使用且主管同意報廢"];
+    let modalCtx = null;   // { item, type }
+    
     function processAsset(assetId, type) {
         const item = assets.find((a) => a.id === assetId);
         if (!item || isProcessed(item.status)) return;
-
-        let msg = "";
-        if (type === "manual") msg = "確認資產 [" + assetId + "] 已經由目視確認無誤（目視盤點）？";
-        if (type === "change") msg = "確認資產 [" + assetId + "] 需要申請「異動」？";
-        if (type === "scrap") msg = "確認資產 [" + assetId + "] 需要申請「報廢」？";
-
-        if (confirm(msg)) {
-            applyAction(item, type);
-            showResult("✅ " + assetId + " " + TYPE_MSG[type], "ok");
+    
+        if (type === "manual") {
+            if (confirm("確認資產 [" + assetId + "] 已經由目視確認無誤（目視盤點）？")) {
+                applyAction(item, type);
+                showResult("✅ " + assetId + " " + TYPE_MSG[type], "ok");
+            }
+            return;
         }
+        openModal(item, type);   // 異動 / 報廢 → 跳出視窗
+    }
+    
+    function openModal(item, type) {
+        modalCtx = { item: item, type: type };
+        $("modal-asset").textContent = "資產編號：" + item.id + "　" + item.name;
+        $("modal-error").textContent = "";
+    
+        if (type === "change") {
+            $("modal-title").textContent = "資產異動";
+            $("modal-body").innerHTML =
+                '<div class="field-label">資產異動申請單號</div>' +
+                '<input type="text" id="modal-input" maxlength="50" autocomplete="off" placeholder="請輸入單號">';
+        } else {
+            $("modal-title").textContent = "資產報廢";
+            $("modal-body").innerHTML =
+                '<div class="field-label">請選擇報廢原因</div>' +
+                SCRAP_REASONS.map((r, i) =>
+                    '<label class="opt"><input type="radio" name="scrap-reason" value="' + esc(r) + '"' +
+                    '><span>(' + (i + 1) + ') ' + esc(r) + '</span></label>').join("");
+        }
+        $("modal").style.display = "flex";
+        if (type === "change") setTimeout(() => $("modal-input").focus(), 50);
+    }
+    
+    function closeModal() {
+        $("modal").style.display = "none";
+        modalCtx = null;
+    }
+    
+    function submitModal() {
+        if (!modalCtx) return;
+        const item = modalCtx.item, type = modalCtx.type;
+        let remark = "";
+    
+        if (type === "change") {
+            const no = $("modal-input").value.trim();
+            if (!no) { $("modal-error").textContent = "請填寫資產異動申請單號"; return; }
+            remark = "異動單號：" + no;
+        } else {
+            const checked = document.querySelector('input[name="scrap-reason"]:checked');
+            if (!checked) { $("modal-error").textContent = "請選擇報廢原因"; return; }
+            remark = "報廢原因：" + checked.value;
+        }
+    
+        closeModal();
+        applyAction(item, type, remark);
+        showResult("✅ " + item.id + " " + TYPE_MSG[type], "ok", remark);
     }
 
     // ===== 掃描 =====
@@ -418,8 +496,15 @@
     $("scan-btn").addEventListener("click", toggleScanner);
     $("list-content").addEventListener("click", (e) => {
         const btn = e.target.closest("button[data-type]");
-        if (btn) processAsset(btn.dataset.id, btn.dataset.type);
+        if (btn) processAsset(btn.dataset.id, btn.dataset.type); });
+    $("modal-ok").addEventListener("click", submitModal);
+    $("modal-cancel").addEventListener("click", closeModal);
+    $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && modalCtx && modalCtx.type === "change") submitModal();
     });
+        
+    
 </script>
 
 </body>
