@@ -132,11 +132,11 @@
     const scriptUrl = 'https://script.google.com/macros/s/AKfycby-DQ9qDYtk1giavcy2CTSAS1lN3eO-FLHcrdoTsjGJIhyiKBrvmzVz88rh3PsC_62YcA/exec';
 
     // ===== 常數 =====
-    const DONE_STATUSES = ["已盤點", "目視盤點"];
-    const FLAG_STATUSES = ["需異動", "需報廢"];
+    const DONE_STATUSES = ["掃描盤點", "目視盤點"];
+    const FLAG_STATUSES = ["異動", "報廢"];
     const PROCESSED_STATUSES = DONE_STATUSES.concat(FLAG_STATUSES);
-    const TYPE_STATUS = { scan: "已盤點", manual: "目視盤點", change: "需異動", scrap: "需報廢" };
-    const TYPE_MSG = { scan: "已盤點", manual: "目視盤點完成", change: "已標記需異動", scrap: "已標記需報廢" };
+    const TYPE_STATUS = { scan: "掃描盤點", manual: "目視盤點", change: "異動", scrap: "報廢" };
+    const TYPE_MSG = { scan: "掃描盤點完成", manual: "目視盤點完成", change: "已標記異動", scrap: "已標記報廢" };
     const SCAN_COOLDOWN_MS = 2500;   // 同一個 QR Code 持續在鏡頭前時的忽略時間
 
     // ===== 狀態 =====
@@ -156,7 +156,7 @@
     const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
         ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const isProcessed = (s) => PROCESSED_STATUSES.indexOf(s) !== -1;
-    // 排序權重：未盤點(0) → 需異動/需報廢(1) → 已盤點/目視盤點(2，最下面)
+    // 排序權重：未盤點(0) → 異動/報廢(1) → 掃描盤點/目視盤點(2，最下面)
     const rank = (s) => DONE_STATUSES.indexOf(s) !== -1 ? 2 : (FLAG_STATUSES.indexOf(s) !== -1 ? 1 : 0);
 
     // ===== 資料讀取 =====
@@ -222,8 +222,8 @@
         const s = it.status;
         let statusHtml;
         if (DONE_STATUSES.indexOf(s) !== -1) statusHtml = '<span class="status-done">✅ ' + esc(s) + '</span>';
-        else if (s === "需異動") statusHtml = '<span class="status-change">⚠️ 需異動</span>';
-        else if (s === "需報廢") statusHtml = '<span class="status-scrap">❌ 需報廢</span>';
+        else if (s === "異動") statusHtml = '<span class="status-change">⚠️ 異動</span>';
+        else if (s === "報廢") statusHtml = '<span class="status-scrap">❌ 報廢</span>';
         else statusHtml = '<span class="status-pending">⭕ 未盤點</span>';
 
         const id = esc(it.id);
@@ -429,7 +429,7 @@
         }
         feedback(true);
         applyAction(item, "scan");
-        showResult("✅ " + item.id + " 已盤點", "ok", item.name);
+        showResult("✅ " + item.id + " ", "ok", item.name);
     }
 
     function setScanBtn(isOn) {
