@@ -167,7 +167,8 @@
             id: String(it.id == null ? "" : it.id).trim(),
             name: it.name == null ? "" : String(it.name),
             status: it.status == null ? "" : String(it.status).trim(),
-            location: it.location == null ? "" : String(it.location)
+            location: it.location == null ? "" : String(it.location),
+            remark: it.remark == null ? "" : String(it.remark)
         }));
     }
 
@@ -226,6 +227,8 @@
         else statusHtml = '<span class="status-pending">⭕ 未盤點</span>';
 
         const id = esc(it.id);
+        const remarkHtml = (FLAG_STATUSES.indexOf(s) !== -1 && it.remark)
+            ? '<br><small style="color:#c0392b;">📝 ' + esc(it.remark) + '</small>' : "";
         const buttons = isProcessed(s) ? "" :
             '<div class="action-btns">' +
                 '<button class="btn-action btn-manual" data-id="' + id + '" data-type="manual">目視盤點</button>' +
@@ -238,7 +241,7 @@
                     '<div style="flex:1; padding-right: 10px;">' +
                         '<strong>' + id + '</strong><br>' +
                         '<span style="font-size: 14px; color:#333;">' + esc(it.name) + '</span><br>' +
-                        '<small style="color:#888;">📍 地點: ' + esc(it.location || "未填寫") + '</small>' +
+                        '<small style="color:#888;">📍 地點: ' + esc(it.location || "未填寫") + '</small>' + remarkHtml +
                     '</div>' +
                     '<div style="text-align:right;">' + statusHtml + '</div>' +
                 '</div>' + buttons +
@@ -286,6 +289,7 @@
     // ===== 寫入後台（序列化，樂觀更新） =====
     function applyAction(item, type, remark) {
         item.status = TYPE_STATUS[type];      // 先在畫面上更新，不等後台回應
+        if (remark) item.remark = remark; 
         version++;
         render();
         enqueuePost(item, type, remark || "");
